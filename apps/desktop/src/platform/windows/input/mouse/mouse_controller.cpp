@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "absolute_mouse_coordinates.h"
+#include "ch9329_hid_backend.h"
 #include "rd_log.h"
 #include "touch_mouse_promotion.h"
 #include "windows_input_injector.h"
@@ -265,6 +266,7 @@ bool PlatformMouseController::InjectSingleFinger(HSYNTHETICPOINTERDEVICE device,
 }
 
 bool PlatformMouseController::SupportsNativeTouch() const {
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) return false;
   return create_touch && inject_touch && destroy_touch && IsCurrentSessionUserDesktopActive();
 }
 
@@ -373,6 +375,12 @@ unsigned PlatformMouseController::ReleasePressedButtons(unsigned mask) {
   mask &= kAllMouseButtons;
   const unsigned pressed = pressed_buttons_.load() & mask;
   if (!pressed) return mask;
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    const unsigned released =
+        Ch9329HidBackend::Instance().ReleaseMouseButtons(pressed);
+    pressed_buttons_.fetch_and(~released);
+    return mask & ~pressed_buttons_.load();
+  }
   INPUT input{};
   input.type = INPUT_MOUSE;
   input.mi.dwExtraInfo = kInjectedMouseInputMarker;
@@ -404,6 +412,67 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
 
   const auto display = display_info_list_[display_index];
   geometry_lock.unlock();
+
+  if (remote_action.type != ControlType::mouse) return 0;
+  if (!std::isfinite(remote_action.m.x) || !std::isfinite(remote_action.m.y))
+    return -1;
+
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    const auto flag = remote_action.m.flag;
+    const int button = MouseButtonIndex(flag);
+    if (flag == MouseFlag::left_up && remote_action.mouse_click_compatibility &&
+        (pressed_buttons_.load() & 1u)) {
+      std::this_thread::sleep_until(left_down_time_ + std::chrono::milliseconds(32));
+    }
+    bool ok = false;
+    if (remote_action.m.relative) {
+      if (!std::isfinite(remote_action.m.dx) || !std::isfinite(remote_action.m.dy))
+        return -1;
+      const int dx = flag == MouseFlag::move
+                         ? static_cast<int>(std::lround(std::clamp(
+                               remote_action.m.dx, -kMaxRelativeMouseDelta,
+                               kMaxRelativeMouseDelta)))
+                         : 0;
+      const int dy = flag == MouseFlag::move
+                         ? static_cast<int>(std::lround(std::clamp(
+                               remote_action.m.dy, -kMaxRelativeMouseDelta,
+                               kMaxRelativeMouseDelta)))
+                         : 0;
+      ok = Ch9329HidBackend::Instance().SendMouseRelative(
+          dx, dy, flag, remote_action.m.s, remote_action.m.wheel_delta);
+    } else {
+      const auto bounds = GetWindowsInputDisplayBounds(display);
+      if (!bounds) return -1;
+      const int pixel_x = MouseDisplayCoordinate(remote_action.m.x, bounds->left,
+                                                 bounds->right - bounds->left);
+      const int pixel_y = MouseDisplayCoordinate(remote_action.m.y, bounds->top,
+                                                 bounds->bottom - bounds->top);
+      ScopedWindowsPhysicalCoordinates physical_coordinates;
+      const int virtual_left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+      const int virtual_top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+      const int virtual_width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+      const int virtual_height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+      if (virtual_width <= 0 || virtual_height <= 0) {
+        LOG_WARN("Remote HID mouse skipped: invalid virtual desktop geometry");
+        return -1;
+      }
+      ok = Ch9329HidBackend::Instance().SendMouseAbsolute(
+          pixel_x, pixel_y, virtual_left, virtual_top, virtual_width,
+          virtual_height, flag, remote_action.m.s, remote_action.m.wheel_delta);
+    }
+    if (!ok) {
+      LOG_WARN("CH9329 HID mouse command failed: flag={}, relative={}",
+               static_cast<int>(flag), remote_action.m.relative);
+      return -1;
+    }
+    if (flag == MouseFlag::left_down) left_down_time_ = Clock::now();
+    if (button >= 0) {
+      const unsigned bit = 1u << button;
+      if (IsMouseButtonUp(flag)) pressed_buttons_.fetch_and(~bit);
+      else pressed_buttons_.fetch_or(bit);
+    }
+    return 0;
+  }
 
   INPUT ip = {0};
   if (remote_action.type != ControlType::mouse) return 0;

@@ -22,6 +22,7 @@
 #ifdef _WIN32
 #include "platform/single_instance.h"
 #include "platform/windows/executable_path.h"
+#include "platform/windows/input/ch9329_hid_backend.h"
 #include "platform/windows/input/windows_input_injector.h"
 #include "platform/windows/service/autostart_control.h"
 #include "service_host.h"
@@ -64,7 +65,12 @@ GuiRuntime::GuiRuntime()
                 "Remote input result: queue_ms={} execution_ms={} result={}",
                 queued_ms, execution_ms, InputOutcomeName(outcome));
           },
-          [this] { return devices_.ResetToInitialDisplay(); },
+          [this] {
+#ifdef _WIN32
+            Ch9329HidBackend::Instance().ReleaseAllSessions();
+#endif
+            return devices_.ResetToInitialDisplay();
+          },
           [this](const std::string& id, unsigned mask) {
 #ifdef _WIN32
             ScopedUserDesktopInputThread input_thread;
@@ -81,6 +87,7 @@ GuiRuntime::~GuiRuntime() {
   }
   remote_input_.Stop();
 #if _WIN32
+  Ch9329HidBackend::Instance().Shutdown();
   windows_rdp_handoff_allowed_->store(false, std::memory_order_relaxed);
   windows_rdp_handoff_connected_->store(false, std::memory_order_relaxed);
   if (windows_service_worker_) windows_service_worker_->Reset();

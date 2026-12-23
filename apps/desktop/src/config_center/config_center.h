@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
@@ -169,6 +170,9 @@ class ConfigCenter {
 #ifdef _WIN32
   int SetGlobalKeyboardHook(bool enabled);
   bool IsGlobalKeyboardHookEnabled() const { return global_keyboard_hook_.load(); }
+  std::string GetHidInputMode() const;
+  std::string GetHidSerialPort() const;
+  uint32_t GetHidBaudRate() const { return hid_baud_rate_.load(); }
 #endif
   int SetInputSensitivity(const std::string& device, int mouse_percent, int wheel_percent);
   int SetStreamWindowSize(const std::string& device, StreamWindowSize size);
@@ -316,6 +320,10 @@ class ConfigCenter {
   std::atomic<bool> swap_macos_ctrl_cmd_{true};
 #ifdef _WIN32
   std::atomic<bool> global_keyboard_hook_{true};
+  mutable std::mutex hid_config_mutex_;
+  std::string hid_input_mode_ = "auto";
+  std::string hid_serial_port_;
+  std::atomic<uint32_t> hid_baud_rate_{0};
 #endif
   std::atomic<int> mouse_sensitivity_percent_{100};
   int legacy_wheel_sensitivity_percent_ = 100;

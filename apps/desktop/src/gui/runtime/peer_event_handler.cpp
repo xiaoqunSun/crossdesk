@@ -34,6 +34,7 @@
 
 #if _WIN32
 #include "interactive_state.h"
+#include "platform/windows/input/ch9329_hid_backend.h"
 #include "service_host.h"
 #endif
 
@@ -808,6 +809,7 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
     if (status == MiniRtcConnectionConnected) {
 #if _WIN32
       runtime->last_windows_service_status_tick_ = 0;
+      Ch9329HidBackend::Instance().AcquireSession(remote_id);
 #endif
       if (!runtime->UsesHostMirror(remote_id))
         runtime->AnnounceHostCapabilities(remote_id);
@@ -928,7 +930,11 @@ nlohmann::json GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_separate_display_cursor = action.i.supports_display_windows;
   action.i.supports_relative_mouse = HostSupportsRelativeMouse();
   action.i.supports_precise_wheel = ClientPlatform() == HostPlatform::Windows;
+#ifdef _WIN32
+  action.i.supports_side_buttons = !Ch9329HidBackend::Instance().ShouldUseHid();
+#else
   action.i.supports_side_buttons = true;
+#endif
   action.i.supports_deskhub_preview = true;
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;

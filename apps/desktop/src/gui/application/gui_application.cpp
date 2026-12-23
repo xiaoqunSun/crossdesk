@@ -85,6 +85,7 @@
 #include "platform/windows/gui/window_fullscreen_shortcut.h"
 #include "platform/windows/gui/window_icons.h"
 #include "platform/windows/gui/window_taskbar.h"
+#include "platform/windows/input/ch9329_hid_backend.h"
 #include "platform/windows/runtime_daemon.h"
 #include "platform/windows/service/autostart_control.h"
 #include "platform/windows/service/interactive_desktop.h"
@@ -2038,6 +2039,15 @@ bool GuiApplication::InitializeSettings() {
   localization_language_ =
       static_cast<ConfigCenter::LANGUAGE>(language_button_value_);
   SyncPrivacyScreenSettings();
+#ifdef _WIN32
+  if (config_center_) {
+    HidInputConfig hid_config;
+    hid_config.mode = ParseHidInputMode(config_center_->GetHidInputMode());
+    hid_config.serial_port = config_center_->GetHidSerialPort();
+    hid_config.baud_rate = config_center_->GetHidBaudRate();
+    Ch9329HidBackend::Instance().Configure(hid_config);
+  }
+#endif
   return true;
 }
 

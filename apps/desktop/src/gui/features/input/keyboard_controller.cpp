@@ -28,6 +28,7 @@
 #include "desktop_transition_policy.h"
 #include "interactive_desktop.h"
 #include "service_host.h"
+#include "platform/windows/input/ch9329_hid_backend.h"
 #include "platform/windows/input/windows_input_injector.h"
 #include "platform/windows/input/windows_text_input.h"
 #endif
@@ -796,6 +797,10 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
   return owner_.devices_.SendMacKeyboardCommand(key, is_down, flags);
 #else
 #if _WIN32
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    return owner_.devices_.SendKeyboardCommand(key_code, is_down, scan_code,
+                                               extended);
+  }
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable()) {
     owner_.privacy_.SuspendForDesktop();
   }
@@ -985,6 +990,13 @@ InputOutcome KeyboardController::ApplyRemoteTextLocked(const std::string& remote
 
 InputOutcome KeyboardController::InjectRemoteText(const std::string& text) {
 #if _WIN32
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    if (!owner_.devices_.SendTextCommand(text)) {
+      LOG_WARN("Failed to inject committed remote text via CH9329 HID");
+      return InputOutcome::failed;
+    }
+    return InputOutcome::applied;
+  }
   std::vector<INPUT> inputs;
   if (!BuildWindowsTextInputs(text, inputs)) return InputOutcome::failed;
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable())

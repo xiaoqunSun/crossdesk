@@ -13,6 +13,9 @@
 
 #include "../windows_raw_keyboard_guard.h"
 #include "captured_key_press.h"
+#ifndef CROSSDESK_DISABLE_CH9329_HID_IN_TEST
+#include "ch9329_hid_backend.h"
+#endif
 #include "rd_log.h"
 #include "unicode_key_packet.h"
 #include "windows_fullscreen_shortcut.h"
@@ -712,6 +715,17 @@ bool PlatformKeyboardCapturer::Capture::HandleKeyboardInput(
 // Apply remote keyboard commands to the local machine.
 int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
                                           uint32_t scan_code, bool extended) {
+#ifndef CROSSDESK_DISABLE_CH9329_HID_IN_TEST
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    if (!Ch9329HidBackend::Instance().SendKeyboard(key_code, is_down, scan_code,
+                                                   extended)) {
+      LOG_WARN("CH9329 HID keyboard command failed: key_code={}, is_down={}",
+               key_code, is_down);
+      return -1;
+    }
+    return 0;
+  }
+#endif
   const INPUT input =
       BuildWindowsKeyboardInput(key_code, is_down, scan_code, extended);
 
@@ -728,6 +742,15 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
 }
 
 int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
+#ifndef CROSSDESK_DISABLE_CH9329_HID_IN_TEST
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    if (!Ch9329HidBackend::Instance().SendText(text)) {
+      LOG_WARN("CH9329 HID text input failed");
+      return -1;
+    }
+    return 0;
+  }
+#endif
   std::vector<INPUT> inputs;
   if (!BuildWindowsTextInputs(text, inputs)) return -1;
 

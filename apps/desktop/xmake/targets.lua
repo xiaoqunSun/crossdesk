@@ -264,6 +264,16 @@ function setup_targets()
                 "apps/desktop/src/log", "libs/wire/include")
             add_files("apps/desktop/tests/windows_keyboard_capturer_test.cpp")
             add_syslinks("user32")
+
+        target("windows_ch9329_hid_test")
+            set_kind("binary")
+            set_default(false)
+            add_includedirs("apps/desktop/src/platform/windows/input",
+                "apps/desktop/src/platform/windows/service",
+                "apps/desktop/src/common",
+                "apps/desktop/src/log", "libs/wire/include")
+            add_files("apps/desktop/tests/windows_ch9329_hid_test.cpp")
+            add_syslinks("advapi32", "user32")
     end
 
     if is_os("macosx") then
@@ -506,6 +516,7 @@ function setup_targets()
             add_deps("windows_unattended_config")
             add_files("apps/desktop/src/platform/windows/input/mouse/*.cpp",
                 "apps/desktop/src/platform/windows/input/keyboard/*.cpp",
+                "apps/desktop/src/platform/windows/input/ch9329_hid_backend.cpp",
                 "apps/desktop/src/platform/windows/input/windows_input_injector.cpp",
                 "apps/desktop/src/platform/windows/input/device_controller_factory.cpp")
             add_includedirs("apps/desktop/src/platform/windows",
@@ -513,7 +524,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/input/mouse",
                 "apps/desktop/src/platform/windows/input/keyboard",
                 "apps/desktop/src/platform/windows/input")
-            add_syslinks("Wtsapi32", "oleacc", "oleaut32", "ole32", {public = true})
+            add_syslinks("Advapi32", "Wtsapi32", "oleacc", "oleaut32", "ole32", {public = true})
         elseif is_os("macosx") then
             add_frameworks("AppKit", "Carbon", {public = true})
             add_files("apps/desktop/src/platform/macos/input/mouse/*.cpp",

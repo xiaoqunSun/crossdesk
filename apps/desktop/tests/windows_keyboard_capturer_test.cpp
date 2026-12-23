@@ -143,6 +143,7 @@ void Reset(int key, const std::string& name) {
 
 // Logging is not part of the routing contract and needs no global logger here.
 #define _RD_LOG_H_
+#define CROSSDESK_DISABLE_CH9329_HID_IN_TEST
 #define LOG_INFO(...) ((void)0)
 #define LOG_WARN(...) ((void)0)
 #include "../src/platform/windows/input/keyboard/keyboard_capturer.cpp"

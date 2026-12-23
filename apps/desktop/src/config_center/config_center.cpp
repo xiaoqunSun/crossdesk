@@ -394,6 +394,14 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", true));
 #ifdef _WIN32
   global_keyboard_hook_.store(ini_->GetBoolValue(section_, "global_keyboard_hook", true));
+  {
+    std::lock_guard lock(hid_config_mutex_);
+    hid_input_mode_ = ini_->GetValue(section_, "hid_input_mode", "auto");
+    hid_serial_port_ = ini_->GetValue(section_, "hid_serial_port", "");
+  }
+  const long hid_baud = ini_->GetLongValue(section_, "hid_baud_rate", 0);
+  hid_baud_rate_.store(
+      hid_baud >= 1200 && hid_baud <= 921600 ? static_cast<uint32_t>(hid_baud) : 0u);
 #endif
   auto read_sensitivity = [&](const char* key) {
     const long percent = ini_->GetLongValue(section_, key, 100);
@@ -559,6 +567,12 @@ int ConfigCenter::Save() {
                     swap_macos_ctrl_cmd_.load());
 #ifdef _WIN32
   ini_->SetBoolValue(section_, "global_keyboard_hook", global_keyboard_hook_.load());
+  {
+    std::lock_guard lock(hid_config_mutex_);
+    ini_->SetValue(section_, "hid_input_mode", hid_input_mode_.c_str());
+    ini_->SetValue(section_, "hid_serial_port", hid_serial_port_.c_str());
+  }
+  ini_->SetLongValue(section_, "hid_baud_rate", static_cast<long>(hid_baud_rate_.load()));
 #endif
   ini_->SetLongValue(section_, "mouse_sensitivity_percent", GetMouseSensitivityPercent());
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",
@@ -610,6 +624,14 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only,
   host.SetValue(section_, "keep_awake", KeepAwakeName(GetKeepAwakeMode()));
   host.SetBoolValue(section_, "enable_privacy_screen", false);
   host.SetBoolValue(section_, "save_remote_previews", false);
+#ifdef _WIN32
+  {
+    std::lock_guard lock(hid_config_mutex_);
+    host.SetValue(section_, "hid_input_mode", hid_input_mode_.c_str());
+    host.SetValue(section_, "hid_serial_port", hid_serial_port_.c_str());
+  }
+  host.SetLongValue(section_, "hid_baud_rate", static_cast<long>(hid_baud_rate_.load()));
+#endif
   host.SetBoolValue(section_, "enable_ip_direct", enable_ip.value_or(enable_ip_direct_));
   host.SetBoolValue(section_, "shared_lan_policy", true);
   host.SetBoolValue(section_, "ip_direct_only", ip_only.value_or(IsIpDirectOnly()));
@@ -667,6 +689,14 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const auto directory = config_path_.parent_path();
   if (!ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", ""))) return -1;
 #endif
+#ifdef _WIN32
+  const std::string hid_mode = host.GetValue(section_, "hid_input_mode", GetHidInputMode().c_str());
+  const std::string hid_port = host.GetValue(section_, "hid_serial_port", GetHidSerialPort().c_str());
+  const long raw_hid_baud = host.GetLongValue(section_, "hid_baud_rate",
+                                              static_cast<long>(hid_baud_rate_.load()));
+  const uint32_t hid_baud =
+      raw_hid_baud >= 1200 && raw_hid_baud <= 921600 ? static_cast<uint32_t>(raw_hid_baud) : 0u;
+#endif
   if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
                    {"ip_direct_only", ip_only ? "true" : "false"},
                    {"enable_self_hosted", self_hosted ? "true" : "false"},
@@ -684,6 +714,11 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
                    {"enable_roughtime", roughtime ? "true" : "false"},
                    {"trusted_devices_only", trusted ? "true" : "false"},
                    {"keep_awake", KeepAwakeName(*keep_awake)},
+#ifdef _WIN32
+                   {"hid_input_mode", hid_mode},
+                   {"hid_serial_port", hid_port},
+                   {"hid_baud_rate", std::to_string(hid_baud)},
+#endif
                    {"lock_on_disconnect", lock ? "true" : "false"}}) != 0) {
 #ifdef _WIN32
     if (old_proxy.credential != proxy.credential) RemoveProxyPassword(proxy, directory);
@@ -710,8 +745,28 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   trusted_devices_only_.store(trusted);
   lock_on_disconnect_.store(lock);
   keep_awake_ = *keep_awake;
+#ifdef _WIN32
+  {
+    std::lock_guard lock_hid(hid_config_mutex_);
+    hid_input_mode_ = hid_mode;
+    hid_serial_port_ = hid_port;
+  }
+  hid_baud_rate_.store(hid_baud);
+#endif
   return 0;
 }
+
+#ifdef _WIN32
+std::string ConfigCenter::GetHidInputMode() const {
+  std::lock_guard lock(hid_config_mutex_);
+  return hid_input_mode_;
+}
+
+std::string ConfigCenter::GetHidSerialPort() const {
+  std::lock_guard lock(hid_config_mutex_);
+  return hid_serial_port_;
+}
+#endif
 
 // setters
 

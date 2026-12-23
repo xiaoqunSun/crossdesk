@@ -37,6 +37,7 @@
 
 #if _WIN32
 #include "desktop_transition_policy.h"
+#include "platform/windows/input/ch9329_hid_backend.h"
 #include "platform/windows/input/windows_input_injector.h"
 #include "interactive_desktop.h"
 #include "platform/windows/input/absolute_mouse_coordinates.h"
@@ -904,6 +905,11 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
     }
   }
   if (!translated) locked_mouse_motion_.erase(remote_id);
+  if (Ch9329HidBackend::Instance().ShouldUseHid()) {
+    return devices_.SendMouseCommand(remote_action, display)
+               ? InputOutcome::applied
+               : InputOutcome::failed;
+  }
   if (is_server_mode_) {
     POINT target{};
     const auto map_position = [&] {
