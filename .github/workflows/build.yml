@@ -1,167 +1,166 @@
 name: Build Windows x86 (CH9329 HID)
 
-    on:
-      push:
-        branches: ["feat/ch9329-hid"]
-      workflow_dispatch:
-        inputs:
-          desktop_version:
-            description: "Desktop version (leave blank for source version)"
-            required: false
-            type: string
-          patch:
-            description: "Hotfix patch number"
-            required: false
-            default: "0"
+on:
+  push:
+    branches: ["feat/ch9329-hid"]
+  workflow_dispatch:
+    inputs:
+      desktop_version:
+        description: "Desktop version (leave blank for source version)"
+        required: false
+        type: string
+      patch:
+        description: "Hotfix patch number"
+        required: false
+        default: "0"
 
-    concurrency:
-      group: client-build-win-x86-${{ github.ref }}
-      cancel-in-progress: true
+concurrency:
+  group: client-build-win-x86-${{ github.ref }}
+  cancel-in-progress: true
 
-    permissions:
-      actions: read
-      contents: read
+permissions:
+  actions: read
+  contents: read
 
-    env:
-      XMAKE_MIN_VERSION: "3.1.1"
-      CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
-      CROSSDESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
+env:
+  XMAKE_MIN_VERSION: "3.1.1"
+  CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
+  CROSSDESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
 
-    jobs:
-      prepare-version:
-        name: Resolve desktop version
-        runs-on: ubuntu-24.04
-        outputs:
-          version: ${{ steps.version.outputs.version }}
-        steps:
-          - uses: actions/checkout@v5.1.0
-            with:
-              persist-credentials: false
-          - name: Resolve desktop version
-            id: version
-            shell: bash
-            env:
-              PATCH_NUMBER: ${{ inputs.patch || '0' }}
-            run: |
-              VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
-              VERSION_BASE="${VERSION_REF#v}"
-              BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
-              [[ ! "${PATCH_NUMBER}" =~ ^[0-9]+$ ]] && PATCH_NUMBER=0
-              if [[ "${PATCH_NUMBER}" != "0" ]]; then
-                VERSION_NUM="v${VERSION_BASE}-${PATCH_NUMBER}-${BUILD_DATE}"
-              else
-                VERSION_NUM="v${VERSION_BASE}-${BUILD_DATE}"
-              fi
-              python3 scripts/version.py check client
-              echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
-
-      build-windows:
-        name: Build on Windows x86
-        needs: prepare-version
-        runs-on: windows-2022
+jobs:
+  prepare-version:
+    name: Resolve desktop version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
+      - name: Resolve desktop version
+        id: version
+        shell: bash
         env:
-          VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
-          WINDOWS_ARCH: x86
-          USE_CUDA: "false"
-          DESKTOP_PACKAGE_PATHS: D:\xmake_global\.xmake\packages
-          XMAKE_GLOBALDIR: D:\xmake_global
-        steps:
-          - uses: actions/checkout@v5.1.0
-            with:
-              persist-credentials: false
+          PATCH_NUMBER: ${{ inputs.patch || '0' }}
+        run: |
+          VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
+          VERSION_BASE="${VERSION_REF#v}"
+          BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          [[ ! "${PATCH_NUMBER}" =~ ^[0-9]+$ ]] && PATCH_NUMBER=0
+          if [[ "${PATCH_NUMBER}" != "0" ]]; then
+            VERSION_NUM="v${VERSION_BASE}-${PATCH_NUMBER}-${BUILD_DATE}"
+          else
+            VERSION_NUM="v${VERSION_BASE}-${BUILD_DATE}"
+          fi
+          python3 scripts/version.py check client
+          echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
 
-          - name: Initialize submodules
-            run: git submodule update --init --recursive
+  build-windows:
+    name: Build on Windows x86
+    needs: prepare-version
+    runs-on: windows-2022
+    env:
+      VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
+      WINDOWS_ARCH: x86
+      USE_CUDA: "false"
+      DESKTOP_PACKAGE_PATHS: D:\xmake_global\.xmake\packages
+      XMAKE_GLOBALDIR: D:\xmake_global
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
 
-          - name: Ensure minimum Xmake version
-            id: xmake
-            uses: ./.github/actions/ensure-xmake
-            with:
-              minimum-version: ${{ env.XMAKE_MIN_VERSION }}
+      - name: Initialize submodules
+        run: git submodule update --init --recursive
 
-          - name: Identify MSVC toolset
-            id: toolchain
-            shell: pwsh
-            run: |
-              $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-              $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-              $toolset = Get-Content (Join-Path $vs 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw
-              "identity=windows-2022-$env:WINDOWS_ARCH-msvc$($toolset.Trim())-cudaoff" >> $env:GITHUB_OUTPUT
+      - name: Ensure minimum Xmake version
+        id: xmake
+        uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: ${{ env.XMAKE_MIN_VERSION }}
 
-          - name: Set desktop dependency cache key
-            id: dependency-key
-            shell: bash
-            env:
-              TOOLCHAIN: ${{ steps.toolchain.outputs.identity }}
-              XMAKE_VERSION: ${{ steps.xmake.outputs.version }}
-              RECIPE_HASH: ${{ hashFiles('deps/thirdparty/**', 'deps/submodules/minirtc/thirdparty/**') }}
-              DEPENDENCY_HASH: ${{ hashFiles('xmake.lua', 'apps/desktop/xmake/options.lua', 'apps/desktop/xmake/platform.lua', 'deps/submodules/xmake.lua',
-              'deps/submodules/minirtc/xmake.lua') }}
-            run: |
-              prefix="desktop-deps-v2-${TOOLCHAIN:?}-xmake${XMAKE_VERSION:?}-${RECIPE_HASH:?}-"
-              printf 'prefix=%s\nkey=%s%s\n' "$prefix" "$prefix" "${DEPENDENCY_HASH:?}" >> "$GITHUB_OUTPUT"
+      - name: Identify MSVC toolset
+        id: toolchain
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $toolset = Get-Content (Join-Path $vs 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw
+          "identity=windows-2022-$env:WINDOWS_ARCH-msvc$($toolset.Trim())-cudaoff" >> $env:GITHUB_OUTPUT
 
-          - name: Restore Xmake dependencies
-            id: packages
-            uses: actions/cache/restore@v5
-            with:
-              path: ${{ env.DESKTOP_PACKAGE_PATHS }}
-              key: ${{ steps.dependency-key.outputs.key }}
-              restore-keys: ${{ steps.dependency-key.outputs.prefix }}
+      - name: Set desktop dependency cache key
+        id: dependency-key
+        shell: bash
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outputs.identity }}
+          XMAKE_VERSION: ${{ steps.xmake.outputs.version }}
+          RECIPE_HASH: ${{ hashFiles('deps/thirdparty/**', 'deps/submodules/minirtc/thirdparty/**') }}
+          DEPENDENCY_HASH: ${{ hashFiles('xmake.lua', 'apps/desktop/xmake/options.lua', 'apps/desktop/xmake/platform.lua', 'deps/submodules/xmake.lua', 'deps/submodules/minirtc/xmake.lua') }}
+        run: |
+          prefix="desktop-deps-v2-${TOOLCHAIN:?}-xmake${XMAKE_VERSION:?}-${RECIPE_HASH:?}-"
+          printf 'prefix=%s\nkey=%s%s\n' "$prefix" "$prefix" "${DEPENDENCY_HASH:?}" >> "$GITHUB_OUTPUT"
 
-          - name: Configure Windows x86 installer build
-            shell: pwsh
-            run: |
-              xmake f -v -p windows -a x86 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=false --USE_CUDA=false -y
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Restore Xmake dependencies
+        id: packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.DESKTOP_PACKAGE_PATHS }}
+          key: ${{ steps.dependency-key.outputs.key }}
+          restore-keys: ${{ steps.dependency-key.outputs.prefix }}
 
-          - name: Save Xmake dependencies
-            if: steps.packages.outputs.cache-hit != 'true'
-            uses: actions/cache/save@v5
-            with:
-              path: ${{ env.DESKTOP_PACKAGE_PATHS }}
-              key: ${{ steps.dependency-key.outputs.key }}
+      - name: Configure Windows x86 installer build
+        shell: pwsh
+        run: |
+          xmake f -v -p windows -a x86 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=false --USE_CUDA=false -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          - name: Build and run Windows HID/input tests
-            shell: pwsh
-            run: |
-              xmake b -vy windows_ch9329_hid_test windows_keyboard_capturer_test windows_mouse_controller_safety_test repository_structure_test
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              xmake r windows_ch9329_hid_test
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              xmake r windows_keyboard_capturer_test
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              xmake r windows_mouse_controller_safety_test
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              xmake r repository_structure_test
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save Xmake dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.DESKTOP_PACKAGE_PATHS }}
+          key: ${{ steps.dependency-key.outputs.key }}
 
-          - name: Build and package Windows x86 installer
-            shell: pwsh
-            run: |
-              xmake b -vy crossdesk
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x86
+      - name: Build and run Windows HID/input tests
+        shell: pwsh
+        run: |
+          xmake b -vy windows_ch9329_hid_test windows_keyboard_capturer_test windows_mouse_controller_safety_test repository_structure_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake r windows_ch9329_hid_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake r windows_keyboard_capturer_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake r windows_mouse_controller_safety_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake r repository_structure_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          - name: Build and package Windows x86 portable ZIP
-            shell: pwsh
-            run: |
-              xmake f -v -p windows -a x86 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              xmake b -vy crossdesk
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x86 -Portable
+      - name: Build and package Windows x86 installer
+        shell: pwsh
+        run: |
+          xmake b -vy crossdesk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x86
 
-          - name: Upload Windows x86 installer
-            uses: actions/upload-artifact@v6
-            with:
-              name: crossdesk-win-x86-${{ env.VERSION_NUM }}
-              path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-${{ env.VERSION_NUM }}.exe
-              if-no-files-found: error
+      - name: Build and package Windows x86 portable ZIP
+        shell: pwsh
+        run: |
+          xmake f -v -p windows -a x86 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake b -vy crossdesk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x86 -Portable
 
-          - name: Upload Windows x86 portable
-            uses: actions/upload-artifact@v6
-            with:
-              name: crossdesk-win-x86-portable-${{ env.VERSION_NUM }}
-              path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-portable-${{ env.VERSION_NUM }}.zip
-              if-no-files-found: error
+      - name: Upload Windows x86 installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-win-x86-${{ env.VERSION_NUM }}
+          path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-${{ env.VERSION_NUM }}.exe
+          if-no-files-found: error
+
+      - name: Upload Windows x86 portable
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-win-x86-portable-${{ env.VERSION_NUM }}
+          path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-portable-${{ env.VERSION_NUM }}.zip
+          if-no-files-found: error
