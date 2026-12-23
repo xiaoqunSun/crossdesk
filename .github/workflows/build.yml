@@ -102,7 +102,7 @@ jobs:
 
       - name: Restore Xmake dependencies
         id: packages
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v5.1.0
         with:
           path: ${{ env.DESKTOP_PACKAGE_PATHS }}
           key: ${{ steps.dependency-key.outputs.key }}
@@ -116,7 +116,7 @@ jobs:
 
       - name: Save Xmake dependencies
         if: steps.packages.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v5.1.0
         with:
           path: ${{ env.DESKTOP_PACKAGE_PATHS }}
           key: ${{ steps.dependency-key.outputs.key }}
@@ -152,14 +152,14 @@ jobs:
           ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x86 -Portable
 
       - name: Upload Windows x86 installer
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v6.0.0
         with:
           name: crossdesk-win-x86-${{ env.VERSION_NUM }}
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-${{ env.VERSION_NUM }}.exe
           if-no-files-found: error
 
       - name: Upload Windows x86 portable
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v6.0.0
         with:
           name: crossdesk-win-x86-portable-${{ env.VERSION_NUM }}
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x86-portable-${{ env.VERSION_NUM }}.zip
